@@ -385,6 +385,24 @@
             line-height: 1.5;
             font-variant-numeric: tabular-nums;
         }
+        /* Age timer at the lower left; buttons remain at the right. */
+        .kitchen-age-actions-row {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            flex-wrap: wrap;
+            gap: 4px;
+        }
+        .kitchen-age-actions-row .kitchen-age-timer {
+            margin: 1px auto 1px 0;
+            flex: 0 0 auto;
+        }
+        .kitchen-age-actions-row > button { margin-top: 0; }
+        .kitchen-age-timer.kitchen-age-bottom-fallback {
+            display: flex;
+            width: fit-content;
+            margin: 6px 0 0;
+        }
         .kitchen-age-timer.kitchen-age-warning {
             color: #995d00;
             background: #fff5d9;
@@ -1135,9 +1153,19 @@
                 const badge = document.createElement('div');
                 badge.className = 'kitchen-age-timer';
                 badge.setAttribute('data-kitchen-age-start-ms', String(createdMs));
-                const header = nodes[index].firstElementChild;
-                if (header) header.insertAdjacentElement('afterend', badge);
-                else nodes[index].appendChild(badge);
+                // Both restaurant and LINE MAN card actions are in a direct child row.
+                const cardNode = nodes[index];
+                const actionRow = Array.from(cardNode.children).find(child =>
+                    Array.from(child.children).some(button =>
+                        button.tagName === 'BUTTON' && button.classList.contains('btn-action')));
+                if (actionRow) {
+                    actionRow.classList.add('kitchen-age-actions-row');
+                    actionRow.insertBefore(badge, actionRow.firstChild);
+                } else {
+                    // Safe fallback if the remote LINE MAN card layout changes.
+                    badge.classList.add('kitchen-age-bottom-fallback');
+                    cardNode.appendChild(badge);
+                }
             });
             updateKitchenOrderAgeTimers();
         }
