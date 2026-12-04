@@ -369,6 +369,32 @@
             opacity: 1;
             bottom: 50px;
         }
+
+        /* Kitchen Order Age Timer V1 — display-only; no API or print changes. */
+        .kitchen-age-timer {
+            display: inline-flex;
+            align-items: center;
+            margin: 4px 0 2px;
+            padding: 2px 7px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            color: #475569;
+            background: #f1f5f9;
+            font-size: 11px;
+            font-weight: 700;
+            line-height: 1.5;
+            font-variant-numeric: tabular-nums;
+        }
+        .kitchen-age-timer.kitchen-age-warning {
+            color: #995d00;
+            background: #fff5d9;
+            border-color: #f4d18a;
+        }
+        .kitchen-age-timer.kitchen-age-urgent {
+            color: #b42318;
+            background: #ffebe8;
+            border-color: #f4b4ae;
+        }
     </style>
 <style>
   .lmq-head {display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:#ff4757;margin:8px 0 6px;padding:5px 0;border-top:1px dashed #ddd}
@@ -1076,6 +1102,46 @@
         // Kitchen list is ONE mixed timeline. Restaurant orders retain their original HTML/cards.
         // LINE MAN cards come from the independent, authenticated RAM relay, never PostgreSQL.
         let restaurantKitchenCards = [];
+
+        // Kitchen Order Age Timer V1 (display-only): age is based on each order's own
+        // createdAt. No localStorage, API changes, new requests or queue mutations.
+        function updateKitchenOrderAgeTimers() {
+            const list = document.getElementById('kitchen-orders-list');
+            if (!list) return;
+            const nowMs = Date.now();
+            list.querySelectorAll('[data-kitchen-age-start-ms]').forEach(badge => {
+                const createdMs = Number(badge.getAttribute('data-kitchen-age-start-ms'));
+                if (!Number.isFinite(createdMs) || createdMs <= 0) return;
+                const elapsedSeconds = Math.max(0, Math.floor((nowMs - createdMs) / 1000));
+                const elapsedMinutes = Math.floor(elapsedSeconds / 60);
+                badge.textContent = `⏱ รอ ${elapsedMinutes} นาที ${elapsedSeconds % 60} วิ`;
+                badge.title = 'เวลาที่ผ่านไปตั้งแต่ระบบบันทึกออเดอร์จนถึงขณะนี้';
+                badge.classList.toggle('kitchen-age-warning', elapsedMinutes >= 10 && elapsedMinutes < 20);
+                badge.classList.toggle('kitchen-age-urgent', elapsedMinutes >= 20);
+            });
+        }
+
+        function attachKitchenOrderAgeTimers(container, sortedCards) {
+            // Only map cards if rendered HTML and models correspond exactly.
+            // Avoid showing a different order's age after layout/API changes.
+            const nodes = Array.from(container.children).filter(node =>
+                node.classList && node.classList.contains('kitchen-card'));
+            if (nodes.length !== sortedCards.length) return;
+
+            sortedCards.forEach((card, index) => {
+                const createdMs = Date.parse(card.createdAt);
+                // Unknown/invalid timestamps are NOT replaced by page-load time.
+                if (!Number.isFinite(createdMs) || createdMs > Date.now() + 60000) return;
+                const badge = document.createElement('div');
+                badge.className = 'kitchen-age-timer';
+                badge.setAttribute('data-kitchen-age-start-ms', String(createdMs));
+                const header = nodes[index].firstElementChild;
+                if (header) header.insertAdjacentElement('afterend', badge);
+                else nodes[index].appendChild(badge);
+            });
+            updateKitchenOrderAgeTimers();
+        }
+
         function renderCombinedKitchenCards() {
             const container = document.getElementById('kitchen-orders-list');
             if (!container) return;
@@ -1091,6 +1157,7 @@
             container.innerHTML = cards.length
                 ? cards.map(card => card.html).join('')
                 : '<p style="color:var(--gray); font-size:11px;">ไม่มีออเดอร์ค้างในครัว</p>';
+            attachKitchenOrderAgeTimers(container, cards);
         }
         // Allow the LINE MAN view to refresh the SAME kitchen list without refetching restaurant orders.
         window.renderCombinedKitchenCards = renderCombinedKitchenCards;
@@ -2238,6 +2305,7 @@
             }
         }
 
+        setInterval(updateKitchenOrderAgeTimers, 1000);
         setInterval(fetchKitchenOrders, 5000);
         fetchAdminData();
         loadSalesReport();
