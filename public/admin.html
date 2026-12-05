@@ -413,6 +413,22 @@
             background: #ffebe8;
             border-color: #f4b4ae;
         }
+
+        /* ByFran Cart Price Pilot V1: ONLY pending basket, not submitted orders/kitchen. */
+        .cart-price-pilot-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:4px 6px; background:#fff3cd; padding:6px; margin-bottom:4px; border-radius:6px; font-size:11px; font-weight:500; }
+        .cart-price-pilot-name { min-width:0; overflow-wrap:anywhere; }
+        .cart-price-pilot-quantity { display:flex; align-items:center; gap:4px; white-space:nowrap; }
+        .cart-price-pilot-quantity button { min-width:23px; min-height:25px; font-size:12px; font-weight:bold; cursor:pointer; border-radius:4px; border:1px solid #ccc; background:white; }
+        .cart-price-pilot-values { grid-column:1/-1; display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:4px 6px; font-variant-numeric:tabular-nums; }
+        .cart-price-pilot-unit { color:#475569; font-weight:600; }
+        .cart-price-pilot-total { color:var(--primary); font-weight:700; }
+        .cart-price-pilot-unit.is-adjusted, .cart-price-pilot-total.is-adjusted { color:#dc2626; }
+        .cart-price-pilot-pencil { background:#fff; border:1px solid #cbd5e1; border-radius:5px; padding:3px 6px; font-size:12px; min-width:29px; min-height:27px; cursor:pointer; }
+        .cart-price-pilot-pencil.is-adjusted { color:#dc2626; border-color:#fca5a5; background:#fff1f2; }
+        #cartPriceModal { z-index:1500; }
+        .cart-price-pilot-dialog { background:#fff; width:350px; max-width:calc(100vw - 26px); border-radius:12px; padding:18px; box-shadow:0 12px 36px rgba(0,0,0,.25); box-sizing:border-box; }
+        .cart-price-pilot-dialog input { box-sizing:border-box; width:100%; padding:11px; border:1px solid #94a3b8; border-radius:8px; font-size:20px; font-weight:600; }
+        .cart-price-pilot-dialog button { padding:9px 10px; border-radius:7px; border:0; cursor:pointer; font-weight:600; font-family:inherit; }
     </style>
 <style>
   .lmq-head {display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:#ff4757;margin:8px 0 6px;padding:5px 0;border-top:1px dashed #ddd}
@@ -515,6 +531,26 @@
             </div>
             <button class="btn-walkin" onclick="openWalkInOrder()">➕ สั่งอาหารหน้าร้าน (สร้างคิวใหม่)</button>
         </div>
+    </div>
+
+
+    <!-- ByFran Cart Price Pilot V1: price edits apply ONLY to a pending cart line. -->
+    <div class="modal" id="cartPriceModal" role="dialog" aria-modal="true" aria-labelledby="cartPriceModalTitle">
+      <div class="cart-price-pilot-dialog">
+        <h3 id="cartPriceModalTitle" style="margin:0 0 10px; font-size:15px; color:#2f3542;">✏️ แก้ไขราคาต่อหน่วย</h3>
+        <div id="cartPriceItemName" style="font-size:13px; font-weight:600; overflow-wrap:anywhere; margin-bottom:8px;"></div>
+        <div id="cartPriceOriginalLabel" style="font-size:11px; color:#64748b; margin-bottom:9px;"></div>
+        <form onsubmit="event.preventDefault(); confirmCartPriceEdit();">
+          <label for="cartPriceInput" style="display:block; font-size:12px; font-weight:600; margin-bottom:5px;">ราคาใหม่ (บาท / หน่วย)</label>
+          <input id="cartPriceInput" type="number" min="0" max="999999.99" step="0.01" inputmode="decimal" required aria-label="ราคาต่อหน่วยใหม่">
+          <div id="cartPriceQuantityHint" style="font-size:11px; color:#64748b; margin-top:8px;"></div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:14px;">
+            <button type="button" onclick="closeCartPriceEditor()" style="background:#e2e8f0; color:#334155; flex:1;">ยกเลิก</button>
+            <button type="button" onclick="restoreCartPriceInput()" style="background:#fef3c7; color:#92400e; flex:1;">คืนราคาปกติ</button>
+            <button type="submit" style="background:#16a34a; color:#fff; flex:1;">บันทึกราคา</button>
+          </div>
+        </form>
+      </div>
     </div>
 
     <!-- Modal จัดการโต๊ะแบบเต็มจอ -->
@@ -1042,19 +1078,101 @@
                 displayName += ` (${optionsStr.join(', ')})`;
             }
 
-            const existing = currentCart.find(i => i.menu_item_id === menuItemId && i.name === displayName && i.notes === (note || null));
+            // Do NOT merge a standard-price item into an existing manually adjusted line.
+            const cartOptions = optionsStr.length > 0 ? optionsStr.join(', ') : null;
+            const unitPrice = Math.round(Number(finalPrice) * 100) / 100;
+            const existing = currentCart.find(i =>
+                String(i.menu_item_id) === String(menuItemId) &&
+                i.name === displayName &&
+                (i.notes || null) === (note || null) &&
+                (i.options || null) === cartOptions &&
+                Math.round(Number(i.price) * 100) === Math.round(unitPrice * 100)
+            );
             if (existing) {
                 existing.quantity += 1;
             } else {
-                currentCart.push({ 
-                    menu_item_id: menuItemId, 
-                    name: displayName, 
-                    price: finalPrice, 
+                currentCart.push({
+                    menu_item_id: menuItemId,
+                    name: displayName,
+                    price: unitPrice,
+                    originalPrice: unitPrice, // UI-only; not sent to server
                     quantity: 1,
                     notes: note || null,
-                    options: optionsStr.length > 0 ? optionsStr.join(', ') : null
+                    options: cartOptions
                 });
             }
+            renderSummaryBox();
+        }
+
+
+        // ByFran Cart Price Pilot V1 — no changes to submitted orders or Render API.
+        let editingCartPriceIndex = null;
+        function cartPriceCents(value) { return Math.round(Number(value) * 100); }
+        function cartPriceWasAdjusted(item) {
+            const normalPrice = item.originalPrice == null ? item.price : item.originalPrice;
+            return cartPriceCents(item.price) !== cartPriceCents(normalPrice);
+        }
+        function openCartPriceEditor(index) {
+            const item = currentCart[index];
+            if (!item) return;
+            editingCartPriceIndex = index;
+            const modal = document.getElementById('cartPriceModal');
+            document.getElementById('cartPriceItemName').textContent = item.name;
+            const normalPrice = item.originalPrice == null ? item.price : item.originalPrice;
+            document.getElementById('cartPriceOriginalLabel').textContent =
+                'ราคาปกติ: ' + Number(normalPrice).toFixed(2) + ' บาท/หน่วย';
+            document.getElementById('cartPriceQuantityHint').textContent =
+                item.quantity > 1
+                  ? 'การแก้ไขนี้จะใช้กับทั้ง ' + item.quantity + ' จานในบรรทัดนี้'
+                  : 'แก้เฉพาะรายการนี้ในตะกร้า ก่อนส่งออเดอร์';
+            const input = document.getElementById('cartPriceInput');
+            input.value = Number(item.price).toFixed(2);
+            modal.style.display = 'flex';
+            input.focus();
+            input.select();
+        }
+        function closeCartPriceEditor() {
+            document.getElementById('cartPriceModal').style.display = 'none';
+            editingCartPriceIndex = null;
+        }
+        function restoreCartPriceInput() {
+            const item = currentCart[editingCartPriceIndex];
+            if (!item) return;
+            const normalPrice = item.originalPrice == null ? item.price : item.originalPrice;
+            document.getElementById('cartPriceInput').value = Number(normalPrice).toFixed(2);
+        }
+        function mergeEquivalentPendingCartLines() {
+            // Merge only when menu ID, displayed name, notes, options AND actual unit price match.
+            const merged = new Map();
+            currentCart.forEach(item => {
+                const key = JSON.stringify([
+                    String(item.menu_item_id), item.name, item.notes || '',
+                    item.options || '', cartPriceCents(item.price)
+                ]);
+                if (merged.has(key)) merged.get(key).quantity += Number(item.quantity);
+                else merged.set(key, item);
+            });
+            currentCart = Array.from(merged.values());
+        }
+        function confirmCartPriceEdit() {
+            const index = editingCartPriceIndex;
+            const item = currentCart[index];
+            if (!item) { closeCartPriceEditor(); return; }
+            const input = document.getElementById('cartPriceInput');
+            const value = String(input.value).trim();
+            // Explicit decimal validation: avoid silently rounding invalid input.
+            if (!/^\d+(?:\.\d{1,2})?$/.test(value)) {
+                showToast('กรุณาใส่ราคาเป็นตัวเลขไม่ติดลบ และทศนิยมไม่เกิน 2 ตำแหน่ง', true);
+                input.focus(); return;
+            }
+            const nextPrice = Number(value);
+            if (!Number.isFinite(nextPrice) || nextPrice < 0 || nextPrice > 999999.99) {
+                showToast('ราคาไม่ถูกต้อง กรุณาระบุ 0–999,999.99 บาท', true);
+                input.focus(); return;
+            }
+            item.price = Math.round(nextPrice * 100) / 100;
+            mergeEquivalentPendingCartLines();
+            closeCartPriceEditor();
             renderSummaryBox();
         }
 
@@ -1496,18 +1614,24 @@
                 let cartTotal = 0;
                 currentCart.forEach((item, idx) => {
                     cartTotal += item.price * item.quantity;
+                    const adjusted = cartPriceWasAdjusted(item);
+                    const changedClass = adjusted ? ' is-adjusted' : '';
                     let noteDisplay = item.notes ? `<div style="color:#d35400; font-size:10px; margin-top:2px;">-(โน๊ต: ${item.notes})</div>` : '';
                     cartItemsHtml += `
-                        <div style="display:flex; justify-content:space-between; align-items:center; background:#fff3cd; padding:5px 6px; margin-bottom:4px; border-radius:6px; font-size:11px; font-weight:500;">
-                            <div style="flex:1; padding-right: 5px;">
+                        <div class="cart-price-pilot-row">
+                            <div class="cart-price-pilot-name">
                                 <span>${item.name}</span>
                                 ${noteDisplay}
                             </div>
-                            <div style="display:flex; align-items:center; gap:4px;">
-                                <button onclick="updateCartQuantity(${idx}, -1)" style="padding:2px 6px; font-size:12px; font-weight:bold; cursor:pointer; border-radius:4px; border:1px solid #ccc; background:white;">-</button>
-                                <span style="font-size:11px; font-weight:bold; min-width:16px; text-align:center;">${item.quantity}</span>
-                                <button onclick="updateCartQuantity(${idx}, 1)" style="padding:2px 6px; font-size:12px; font-weight:bold; cursor:pointer; border-radius:4px; border:1px solid #ccc; background:white;">+</button>
-                                <span style="color:var(--primary); margin-left:4px; font-weight:bold;">${(item.price * item.quantity).toFixed(2)}฿</span>
+                            <div class="cart-price-pilot-quantity">
+                                <button onclick="updateCartQuantity(${idx}, -1)" aria-label="ลดจำนวน">−</button>
+                                <span style="font-weight:bold; min-width:16px; text-align:center;">${item.quantity}</span>
+                                <button onclick="updateCartQuantity(${idx}, 1)" aria-label="เพิ่มจำนวน">+</button>
+                            </div>
+                            <div class="cart-price-pilot-values">
+                                <span class="cart-price-pilot-unit${changedClass}">${Number(item.price).toFixed(2)}฿/หน่วย</span>
+                                <button class="cart-price-pilot-pencil${changedClass}" onclick="openCartPriceEditor(${idx})" title="แก้ไขราคาต่อหน่วย" aria-label="แก้ไขราคาต่อหน่วย">✏️</button>
+                                <span class="cart-price-pilot-total${changedClass}">รวม ${(item.price * item.quantity).toFixed(2)}฿</span>
                             </div>
                         </div>
                     `;
